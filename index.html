@@ -1,1 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Text to Speech (VoiceRSS)</title>
+    <style>
+        :root {
+            --primary: #8b5cf6;
+            --primary-hover: #7c3aed;
+            --bg: #f3f4f6;
+            --surface: #ffffff;
+            --text: #1f2937;
+            --error: #ef4444;
+            --success: #10b981;
+        }
 
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background: var(--surface);
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            width: 100%;
+            max-width: 450px;
+            position: relative;
+        }
+
+        /* Header & Settings Icon */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        
+        h1 { margin: 0; font-size: 1.4rem; color: var(--primary); }
+
+        .settings-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 1.5rem;
+            padding: 5px;
+            transition: transform 0.2s;
+        }
+        .settings-btn:hover { transform: rotate(45deg); }
+
+        /* Input Areas */
+        textarea {
+            width: 100%;
+            height: 120px;
+            padding: 12px;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            resize: vertical;
+            font-family: inherit;
+            box-sizing: border-box;
+            margin-bottom: 1rem;
+            font-size: 1rem;
+        }
+
+        textarea:focus { outline: none; border-color: var(--primary); }
+
+        button.action-btn {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background-color: var(--primary);
+            color: white;
+            font-weight: 600;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button.action-btn:hover { background-color: var(--primary-hover); }
+
+        /* Audio Player Styling */
+        audio {
+            width: 100%;
+            margin-top: 1.5rem;
+            display: none; /* Hidden until needed */
+        }
+
+        /* Error Popup */
+        .error-msg {
+            background-color: #fef2f2;
+            color: var(--error);
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #fecaca;
+            margin-bottom: 1rem;
+            display: none;
+            font-size: 0.9rem;
+            text-align: center;
+        }
+
+        /* Settings Modal Overlay */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: none; /* Hidden by default */
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .modal {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 350px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .modal h2 { margin-top: 0; font-size: 1.2rem; }
+        
+        .modal input {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0 20px 0;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+
+        .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+        
+        .btn-cancel { background: #e5e7eb; color: #374151; }
+        .btn-save { background: var(--primary); color: white; }
+        
+        .modal-btn {
+            padding: 8px 16px;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>🗣️ AI Speech</h1>
+        <button class="settings-btn" id="settings-trigger" title="Settings">⚙️</button>
+    </div>
+
+    <div class="error-msg" id="error-display"></div>
+
+    <textarea id="text-input" placeholder="Type text here..."></textarea>
+    
+    <button class="action-btn" id="speak-btn">Convert to Speech</button>
+
+    <audio id="audio-player" controls></audio>
+</div>
+
+<div class="modal-overlay" id="modal-overlay">
+    <div class="modal">
+        <h2>API Settings</h2>
+        <p style="font-size: 0.9rem; color: #6b7280;">Enter your VoiceRSS API Key below. It will be stored in your browser.</p>
+        <input type="password" id="api-key-input" placeholder="Paste API Key here...">
+        <div class="modal-actions">
+            <button class="modal-btn btn-cancel" id="close-modal">Cancel</button>
+            <button class="modal-btn btn-save" id="save-key">Save Key</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // DOM Elements
+    const settingsBtn = document.getElementById('settings-trigger');
+    const modalOverlay = document.getElementById('modal-overlay');
+    const closeModalBtn = document.getElementById('close-modal');
+    const saveKeyBtn = document.getElementById('save-key');
+    const apiKeyInput = document.getElementById('api-key-input');
+    const speakBtn = document.getElementById('speak-btn');
+    const textInput = document.getElementById('text-input');
+    const errorDisplay = document.getElementById('error-display');
+    const audioPlayer = document.getElementById('audio-player');
+
+    // Constants
+    const STORAGE_KEY = 'my_tts_api_key';
+
+    // 1. Settings / Modal Logic
+    function openSettings() {
+        // Load existing key if available
+        const currentKey = localStorage.getItem(STORAGE_KEY);
+        if (currentKey) apiKeyInput.value = currentKey;
+        modalOverlay.style.display = 'flex';
+        errorDisplay.style.display = 'none'; // Hide error when opening settings
+    }
+
+    function closeSettings() {
+        modalOverlay.style.display = 'none';
+    }
+
+    function saveSettings() {
+        const key = apiKeyInput.value.trim();
+        if (key) {
+            localStorage.setItem(STORAGE_KEY, key);
+            closeSettings();
+            showError("API Key saved!", "success"); // Reuse error box for success
+        } else {
+            // If they clear it, remove from storage
+            localStorage.removeItem(STORAGE_KEY);
+            closeSettings();
+        }
+    }
+
+    settingsBtn.addEventListener('click', openSettings);
+    closeModalBtn.addEventListener('click', closeSettings);
+    saveKeyBtn.addEventListener('click', saveSettings);
+
+    // Close modal if clicking outside
+    modalOverlay.addEventListener('click', (e) => {
+        if (e.target === modalOverlay) closeSettings();
+    });
+
+    // 2. Error Handling Helper
+    function showError(msg, type = 'error') {
+        errorDisplay.textContent = msg;
+        errorDisplay.style.display = 'block';
+        
+        if (type === 'success') {
+            errorDisplay.style.backgroundColor = '#ecfdf5';
+            errorDisplay.style.color = '#047857';
+            errorDisplay.style.borderColor = '#6ee7b7';
+            setTimeout(() => { errorDisplay.style.display = 'none'; }, 2000);
+        } else {
+            errorDisplay.style.backgroundColor = '#fef2f2';
+            errorDisplay.style.color = '#ef4444';
+            errorDisplay.style.borderColor = '#fecaca';
+        }
+    }
+
+    // 3. Main TTS Logic
+    speakBtn.addEventListener('click', () => {
+        const text = textInput.value.trim();
+        const apiKey = localStorage.getItem(STORAGE_KEY);
+
+        // Reset UI
+        errorDisplay.style.display = 'none';
+        audioPlayer.style.display = 'none';
+
+        // Validation 1: Text empty?
+        if (!text) {
+            showError("Please enter some text first.");
+            return;
+        }
+
+        // Validation 2: API Key missing?
+        if (!apiKey) {
+            showError("⚠️ API Key missing! Click the ⚙️ icon to set it.");
+            openSettings(); // Optional: Automatically open settings
+            return;
+        }
+
+        // Construct URL
+        const lang = 'en-us';
+        const speed = '0'; // 0 is normal speed
+        const codec = 'MP3';
+        
+        // Using VoiceRSS API
+        const url = `https://api.voicerss.org/?key=${apiKey}&src=${encodeURIComponent(text)}&hl=${lang}&r=${speed}&c=${codec}`;
+
+        // Play Audio
+        audioPlayer.src = url;
+        audioPlayer.style.display = 'block';
+        
+        // Handle playback errors (invalid key usually results in a load error or a spoken error message)
+        audioPlayer.play().catch(e => {
+            showError("Error playing audio. Check your API Key.");
+        });
+    });
+</script>
+
+</body>
+</html>
